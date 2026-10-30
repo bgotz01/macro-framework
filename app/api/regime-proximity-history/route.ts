@@ -53,7 +53,7 @@ const REGIME_PROXIMITY_DEFS: RegimeProximityDef[] = [
         regime: 'Overvaluation',
         conditions: [
             { dataKey: 'eyp5yr', threshold: -2.5, direction: 'lte', range: 3 },
-            { dataKey: 'rey5yr', threshold: -0.5, direction: 'lte', range: 3 },
+            { dataKey: 'rey5yr', threshold: -0.75, direction: 'lte', range: 3 },
         ],
         logic: 'OR',
     },

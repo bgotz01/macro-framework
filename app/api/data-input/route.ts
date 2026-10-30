@@ -117,6 +117,32 @@ async function upsertPercentile(date: string, asset_class: string, series_name: 
     await upsertStockDataPercentile(date, asset_class, series_name, column_name, value);
 }
 
+/**
+ * Recompute Real-M2-YoY = M2-YoY - CPI for a month. Both a CPI and an M2 entry
+ * change it, and nothing else in the request path produces it, so both call this.
+ * percentile_rank is left for scripts/pg/calculate-real-m2.ts to fill.
+ */
+async function refreshRealM2(date: string): Promise<number | null> {
+    const month = date.substring(0, 7);
+    const [m2, cpi] = await Promise.all([
+        prisma.macro_time_series.findFirst({
+            where: { asset_class: 'economic', series_name: 'M2-YoY', column_name: 'Value', date: { startsWith: month } },
+            select: { date: true, value: true },
+        }),
+        prisma.macro_time_series.findFirst({
+            where: { asset_class: 'economic', series_name: 'CPI', column_name: 'Value', date: { startsWith: month } },
+            select: { value: true },
+        }),
+    ]);
+
+    if (!m2 || m2.value === null || !cpi || cpi.value === null) return null;
+
+    const realM2 = m2.value - cpi.value;
+    await upsertTimeSeries(m2.date, 'economic', 'Real-M2-YoY', 'Value', realM2);
+    await upsertPercentile(m2.date, 'economic', 'Real-M2-YoY', 'Value', realM2);
+    return realM2;
+}
+
 export async function POST(request: NextRequest) {
     try {
         const body = await request.json();
@@ -168,6 +194,7 @@ export async function POST(request: NextRequest) {
 
         // Compute YoY for CPI-U and save both nominal and YoY
         let computedYoY: number | null = null;
+        let realM2: number | null = null;
         if (series === 'CPI-U') {
             const entryDate = dates[0];
             const [y, m] = entryDate.split('-').map(Number);
@@ -186,6 +213,7 @@ export async function POST(request: NextRequest) {
                 await upsertTimeSeries(entryDate, 'economic', 'CPINominal-YoY', 'Value', computedYoY);
                 await upsertTimeSeries(entryDate, 'economic', 'CPI', 'Value', computedYoY);
                 await upsertPercentile(entryDate, 'economic', 'CPI', 'Value', computedYoY);
+                realM2 = await refreshRealM2(entryDate);
             }
         }
 
@@ -206,11 +234,12 @@ export async function POST(request: NextRequest) {
                 computedYoY = ((value - prevRow.value) / prevRow.value) * 100;
                 await upsertTimeSeries(entryDate, 'economic', 'M2-YoY', 'Value', computedYoY);
                 await upsertPercentile(entryDate, 'economic', 'M2-YoY', 'Value', computedYoY);
+                realM2 = await refreshRealM2(entryDate);
             }
         }
 
         const extra = computedYoY !== null
-            ? ` → YoY: ${computedYoY.toFixed(2)}%`
+            ? ` → YoY: ${computedYoY.toFixed(2)}%${realM2 !== null ? ` · Real M2: ${realM2.toFixed(2)}%` : ''}`
             : (series === 'CPI-U' ? ' (no prior year data for YoY)' : series === 'M2' ? ' (no prior year data for YoY)' : '');
         return NextResponse.json({ success: true, date: dates[0], dates, series, value, extra });
     } catch (error) {

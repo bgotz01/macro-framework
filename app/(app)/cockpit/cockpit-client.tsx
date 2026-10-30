@@ -414,7 +414,7 @@ const PROXIMITY_DEFS = [
     { regime: 'Liquidity Shock' as RegimeFamily, conditions: [{ dataKey: 'realM2' as keyof RegimeData, threshold: 10, direction: 'gte' as const, range: 8 }], logic: 'AND' as const },
     { regime: 'Crisis' as RegimeFamily, conditions: [{ dataKey: 'real10Y' as keyof RegimeData, threshold: -1, direction: 'lte' as const, range: 3 }, { dataKey: 'realM2' as keyof RegimeData, threshold: 5, direction: 'lte' as const, range: 6 }], logic: 'AND' as const },
     { regime: 'Bond Stress' as RegimeFamily, conditions: [{ dataKey: 'real10Y' as keyof RegimeData, threshold: -0.5, direction: 'lte' as const, range: 3 }, { dataKey: 'real3M' as keyof RegimeData, threshold: -1, direction: 'lte' as const, range: 3 }], logic: 'AND' as const },
-    { regime: 'Overvaluation' as RegimeFamily, conditions: [{ dataKey: 'eyp5yr' as keyof RegimeData, threshold: -2.5, direction: 'lte' as const, range: 3 }, { dataKey: 'rey5yr' as keyof RegimeData, threshold: -0.5, direction: 'lte' as const, range: 3 }], logic: 'OR' as const },
+    { regime: 'Overvaluation' as RegimeFamily, conditions: [{ dataKey: 'eyp5yr' as keyof RegimeData, threshold: -2.5, direction: 'lte' as const, range: 3 }, { dataKey: 'rey5yr' as keyof RegimeData, threshold: -0.75, direction: 'lte' as const, range: 3 }], logic: 'OR' as const },
     { regime: 'Broad Growth' as RegimeFamily, conditions: [{ dataKey: 'rey5yr' as keyof RegimeData, threshold: 3, direction: 'gte' as const, range: 4 }], logic: 'AND' as const },
     { regime: 'Long Duration' as RegimeFamily, conditions: [{ dataKey: 'eyp5yr' as keyof RegimeData, threshold: 0, direction: 'lte' as const, range: 3 }, { dataKey: 'real10Y' as keyof RegimeData, threshold: 1, direction: 'gte' as const, range: 3 }], logic: 'AND' as const },
 ];

@@ -127,3 +127,67 @@ model macro_percentile_analysis {
   @@index([asset_class, series_name, date])
   @@map("macro_percentile_analysis")
 }
+
+// ---------------------------------------------------------------------------
+// Growth cohort tracking
+//
+// Top-100 universe is point-in-time: ranked by market cap as it stood on
+// snapshot_date, so returns are not measured on a set selected for having
+// already gone up. Growth buckets are rebalanced annually on the YoY sales
+// growth that was actually reported as of each rebalance date.
+// ---------------------------------------------------------------------------
+
+model stock_universe {
+  snapshot_date String // ranking date, e.g. '2024-01-31'
+  ticker        String
+  company_name  String?
+  cik           Int?
+  sector        String?
+  price         Float? // close on snapshot_date
+  shares_out    Float? // shares outstanding as last reported before snapshot_date
+  market_cap    Float? // price * shares_out
+  rank          Int
+
+  @@id([snapshot_date, ticker])
+  @@index([snapshot_date, rank])
+  @@index([ticker])
+  @@map("stock_universe")
+}
+
+model stock_revenue_quarterly {
+  ticker        String
+  period_end    String // fiscal quarter end, 'YYYY-MM-DD'
+  fiscal_year   Int?
+  fiscal_period String? // Q1..Q4
+  revenue       Float
+  source_tag    String? // XBRL concept the figure came from
+  derived       Boolean @default(false) // true when computed as FY minus Q1+Q2+Q3
+  filed         String? // filing date, for point-in-time cutoffs
+
+  @@id([ticker, period_end])
+  @@index([ticker, period_end])
+  @@map("stock_revenue_quarterly")
+}
+
+model stock_prices {
+  ticker String
+  date   String
+  close  Float
+
+  @@id([ticker, date])
+  @@index([date])
+  @@index([ticker, date])
+  @@map("stock_prices")
+}
+
+model stock_growth_buckets {
+  rebalance_date String // '2024-01-31', '2025-01-31', '2026-01-31'
+  ticker         String
+  yoy_growth     Float? // YoY quarterly sales growth known as of rebalance_date
+  basis_period   String? // the quarter that growth was measured on
+  bucket         String // 'high' | 'low' | 'mid' | 'unknown'
+
+  @@id([rebalance_date, ticker])
+  @@index([rebalance_date, bucket])
+  @@map("stock_growth_buckets")
+}

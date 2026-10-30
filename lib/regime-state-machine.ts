@@ -15,10 +15,22 @@
 // Edit these values to change when regimes activate and deactivate
 
 // Single source of truth for all threshold values
+//
+// REY_BOUNDARY is the Long Duration / Overvaluation dividing line: Long Duration
+// exits below it and Overvaluation enters below it, so the two must stay equal or
+// a gap/overlap opens between the regimes.
+//
+// It sits at -0.75, not -0.5. REY moves 0.26pp in a median month and 0.69pp at the
+// 90th percentile, so a -0.5 line was inside the noise: 1969-04 (REY -0.51),
+// 1979-03 (-0.53) and 2024-03 (-0.51) all tripped Overvaluation by ~0.01pp on a
+// single month's reading and then immediately recovered. At -0.75 those three drop
+// out while the substantive spells (1973, 1980, 1989, 2000, 2005-07) are unchanged.
+const REY_BOUNDARY = -0.75;
+
 const T = {
     broadGrowth: { entryREY: 3, exitREY: 1 },
-    longDuration: { entryEYP: 0, entryReal10Y: 1, entryREY: 0, exitEYP_hi: 0, exitEYP_lo: -2.5, exitREY: -0.5 },
-    overvaluation: { entryEYP: -2.5, entryREY: -0.5, exitEYP: 0, exitREY: 0.5 },
+    longDuration: { entryEYP: 0, entryReal10Y: 1, entryREY: 0, exitEYP_hi: 0, exitEYP_lo: -2.5, exitREY: REY_BOUNDARY },
+    overvaluation: { entryEYP: -2.5, entryREY: REY_BOUNDARY, exitEYP: 0, exitREY: 0.5 },
     crisis: { entryReal10Y: -1, entryRealM2: 5, exitReal10Y: 0.5, exitRealM2: 7 },
     bondStress: { entryReal10Y: -0.5, entryReal3M: -1, exitReal10Y: 0.25 },
     liquidityShock: { entryRealM2: 10, exitRealM2: 8 },
