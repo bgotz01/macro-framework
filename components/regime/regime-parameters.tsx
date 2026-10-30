@@ -3,6 +3,7 @@
 
 import { useState, useEffect } from 'react';
 import {
+    calculateAnchorRegime,
     calculateLiquidityRegime,
     calculateValuationRegime
 } from '@/lib/regime-config';
@@ -198,9 +199,10 @@ export default function RegimeParameters() {
         );
     }
 
+    const anchorRegime = calculateAnchorRegime(data.real10Y.value);
+
     const liquidityRegime = calculateLiquidityRegime(
         data.real3M.value,
-        data.real10Y.value,
         data.yieldCurve.value,
         data.realM2.value
     );
@@ -468,6 +470,7 @@ export default function RegimeParameters() {
                     {showClassification && (
                         <RegimeClassification
                             data={data}
+                            anchorRegime={anchorRegime}
                             liquidityRegime={liquidityRegime}
                             valuationRegime={valuationRegime}
                             flowTrendState={flowTrendState}

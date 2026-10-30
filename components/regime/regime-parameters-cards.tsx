@@ -91,7 +91,7 @@ export function SmallMetricCard({
     if (useValueForColor && rawValue !== null) {
         // Value-based coloring for liquidity metrics
         if (label === 'Real 3M') {
-            if (rawValue < -1.0) {
+            if (rawValue <= -1.0) {
                 styles = { border: 'border-lime-500 dark:border-lime-400', text: 'text-lime-600 dark:text-lime-400' };
             } else if (rawValue < 0.0) {
                 styles = { border: 'border-green-500 dark:border-green-400', text: 'text-green-600 dark:text-green-400' };
@@ -103,14 +103,18 @@ export function SmallMetricCard({
                 styles = { border: 'border-red-500 dark:border-red-400', text: 'text-red-600 dark:text-red-400' };
             }
         } else if (label === 'Real 10Y') {
-            if (rawValue < 0.0) {
-                styles = { border: 'border-lime-500 dark:border-lime-400', text: 'text-lime-600 dark:text-lime-400' };
-            } else if (rawValue < 1.0) {
-                styles = { border: 'border-green-500 dark:border-green-400', text: 'text-green-600 dark:text-green-400' };
-            } else if (rawValue <= 2.5) {
-                styles = { border: 'border-blue-500 dark:border-blue-400', text: 'text-blue-600 dark:text-blue-400' };
-            } else if (rawValue <= 4.0) {
+            // Anchor polarity: negative is system stress, not cheap money. Both tails
+            // are bad and the healthy band is 1-3%. Cuts match calculateAnchorRegime.
+            if (rawValue < -1.0) {
+                styles = { border: 'border-red-500 dark:border-red-400', text: 'text-red-600 dark:text-red-400' };
+            } else if (rawValue < 0.0) {
                 styles = { border: 'border-yellow-500 dark:border-yellow-400', text: 'text-yellow-600 dark:text-yellow-400' };
+            } else if (rawValue < 1.0) {
+                styles = { border: 'border-blue-500 dark:border-blue-400', text: 'text-blue-600 dark:text-blue-400' };
+            } else if (rawValue <= 3.0) {
+                styles = { border: 'border-lime-500 dark:border-lime-400', text: 'text-lime-600 dark:text-lime-400' };
+            } else if (rawValue <= 4.5) {
+                styles = { border: 'border-orange-500 dark:border-orange-400', text: 'text-orange-600 dark:text-orange-400' };
             } else {
                 styles = { border: 'border-red-500 dark:border-red-400', text: 'text-red-600 dark:text-red-400' };
             }

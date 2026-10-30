@@ -18,6 +18,7 @@ import type { RegimeData } from './regime-parameters-types';
 
 interface RegimeClassificationProps {
     data: RegimeData;
+    anchorRegime: any;
     liquidityRegime: any;
     valuationRegime: any;
     flowTrendState: any;
@@ -34,6 +35,7 @@ function getTrendPressurePercentileColor(percentile: number | null | undefined):
 
 export default function RegimeClassification({
     data,
+    anchorRegime,
     liquidityRegime,
     valuationRegime,
     flowTrendState
@@ -56,6 +58,33 @@ export default function RegimeClassification({
                 </div>
             </div>
 
+            {/* Anchor Row */}
+            <div className="flex gap-4 mb-4">
+                <div className="flex items-center justify-center w-[180px]">
+                    <a href="/chart/percentile" target="_blank" rel="noopener noreferrer" className="text-lg font-semibold hover:text-primary hover:underline transition-colors">Anchor</a>
+                </div>
+                <div className="w-[240px]">
+                    <ClassificationCard
+                        regime={anchorRegime.regime}
+                    />
+                </div>
+                <div className="border-l-2 border-border mx-2" />
+                <div className="flex-1 min-w-0">
+                    <div className="grid grid-cols-3 gap-2">
+                        <SmallMetricCard
+                            label="Real 10Y"
+                            concept="Discount Rate Anchor"
+                            value={formatValue(data.real10Y.value)}
+                            percentile={data.real10Y.percentile}
+                            date={formatDate(data.real10Y.date)}
+                            interpretation={getReal10YLabel(data.real10Y.value)}
+                            useValueForColor
+                            rawValue={data.real10Y.value}
+                        />
+                    </div>
+                </div>
+            </div>
+
             {/* Liquidity Row */}
             <div className="flex gap-4 mb-4">
                 <div className="flex items-center justify-center w-[180px]">
@@ -68,7 +97,7 @@ export default function RegimeClassification({
                 </div>
                 <div className="border-l-2 border-border mx-2" />
                 <div className="flex-1 min-w-0">
-                    <div className="grid grid-cols-4 gap-2">
+                    <div className="grid grid-cols-3 gap-2">
                         <SmallMetricCard
                             label="Real 3M"
                             concept="Policy Pressure"
@@ -78,16 +107,6 @@ export default function RegimeClassification({
                             interpretation={getReal3MLabel(data.real3M.value)}
                             useValueForColor
                             rawValue={data.real3M.value}
-                        />
-                        <SmallMetricCard
-                            label="Real 10Y"
-                            concept="Capital Cost"
-                            value={formatValue(data.real10Y.value)}
-                            percentile={data.real10Y.percentile}
-                            date={formatDate(data.real10Y.date)}
-                            interpretation={getReal10YLabel(data.real10Y.value)}
-                            useValueForColor
-                            rawValue={data.real10Y.value}
                         />
                         <SmallMetricCard
                             label="Yield Curve"

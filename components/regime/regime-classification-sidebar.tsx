@@ -31,10 +31,12 @@ function getValueColor(label: string, rawValue: number | null): string {
         return '#ef4444';
     }
     if (label === 'Real 10Y') {
-        if (rawValue < 0.0) return '#84cc16';
-        if (rawValue < 1.0) return '#22c55e';
-        if (rawValue <= 2.5) return '#3b82f6';
-        if (rawValue <= 4.0) return '#eab308';
+        // Anchor polarity — both tails bad, healthy at 1-3%. See calculateAnchorRegime.
+        if (rawValue <= -1.0) return '#ef4444';
+        if (rawValue < 0.0) return '#eab308';
+        if (rawValue < 1.0) return '#3b82f6';
+        if (rawValue <= 3.0) return '#84cc16';
+        if (rawValue <= 4.5) return '#f97316';
         return '#ef4444';
     }
     if (label === 'Yield Curve') {

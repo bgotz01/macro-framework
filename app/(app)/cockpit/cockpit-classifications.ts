@@ -1,4 +1,5 @@
 import {
+    calculateAnchorRegime,
     calculateLiquidityRegime,
     calculateValuationRegime,
     calculatePriceRegime,
@@ -35,9 +36,10 @@ export function calculateRegimeClassifications(
     div200MA: MetricValue | null,
     slopeStreak: MetricValue | null
 ) {
+    const anchorRegime = calculateAnchorRegime(real10Y?.value ?? null);
+
     const liquidityRegime = calculateLiquidityRegime(
         real3M?.value ?? null,
-        real10Y?.value ?? null,
         yieldCurve?.value ?? null,
         realM2?.value ?? null
     );
@@ -56,6 +58,7 @@ export function calculateRegimeClassifications(
     );
 
     return {
+        anchor: anchorRegime,
         liquidity: liquidityRegime,
         valuation: valuationRegime,
         price: priceRegime,

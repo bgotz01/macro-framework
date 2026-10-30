@@ -17,6 +17,7 @@ import RegimePercentileChanges from './regime-percentile-changes';
 import { emptyMetric } from './regime-parameters-utils';
 import type { RegimeData } from './regime-parameters-types';
 import {
+    calculateAnchorRegime,
     calculateLiquidityRegime,
     calculateValuationRegime
 } from '@/lib/regime-config';
@@ -321,8 +322,9 @@ export default function CustomRegimeParameters() {
         .filter(item => item.delta !== null && Math.abs(item.delta) > 10)
         .map(item => ({ label: item.label, delta: item.delta as number }));
 
+    const anchorRegime = calculateAnchorRegime(data.real10Y.value);
     const liquidityRegime = calculateLiquidityRegime(
-        data.real3M.value, data.real10Y.value,
+        data.real3M.value,
         data.yieldCurve.value, data.realM2.value
     );
     const valuationRegime = calculateValuationRegime(
@@ -497,6 +499,7 @@ export default function CustomRegimeParameters() {
                     {showClassification && (
                         <RegimeClassification
                             data={data}
+                            anchorRegime={anchorRegime}
                             liquidityRegime={liquidityRegime}
                             valuationRegime={valuationRegime}
                             flowTrendState={flowTrendState}
