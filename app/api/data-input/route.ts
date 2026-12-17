@@ -118,6 +118,30 @@ async function upsertPercentile(date: string, asset_class: string, series_name: 
 }
 
 /**
+ * Mark or unmark a hand-entered value as an estimate. Stored as a sibling row
+ * (column_name 'Estimate', 1 or 0) so no schema change is needed. Clearing writes
+ * 0 instead of deleting, so an upsert-based sync can carry the change over.
+ */
+async function setEstimate(date: string, asset_class: string, series_name: string, estimate: boolean) {
+    if (!estimate) {
+        const existing = await prisma.macro_time_series.findUnique({
+            where: { date_asset_class_series_name_column_name: { date, asset_class, series_name, column_name: 'Estimate' } },
+            select: { id: true },
+        });
+        if (!existing) return;
+    }
+    await upsertTimeSeries(date, asset_class, series_name, 'Estimate', estimate ? 1 : 0);
+}
+
+async function estimateDates(asset_class: string, series_name: string): Promise<Set<string>> {
+    const rows = await prisma.macro_time_series.findMany({
+        where: { asset_class, series_name, column_name: 'Estimate', value: 1 },
+        select: { date: true },
+    });
+    return new Set(rows.map((r: { date: string }) => r.date));
+}
+
+/**
  * Recompute Real-M2-YoY = M2-YoY - CPI for a month. Both a CPI and an M2 entry
  * change it, and nothing else in the request path produces it, so both call this.
  * percentile_rank is left for scripts/pg/calculate-real-m2.ts to fill.
@@ -147,6 +171,7 @@ export async function POST(request: NextRequest) {
     try {
         const body = await request.json();
         const { series, date, value } = body as { series: string; date: string; value: number };
+        const estimate = body.estimate === true;
 
         if (!series || !date || value === undefined || value === null) {
             return NextResponse.json({ error: 'Missing required fields: series, date, value' }, { status: 400 });
@@ -165,19 +190,32 @@ export async function POST(request: NextRequest) {
             // Save quarterly actual
             await upsertTimeSeries(quarterDate, 'valuations', 'SP500-EPS-Quarterly', 'Value', value);
 
-            // Fetch last 4 quarters (including this one) to compute TTM
-            const last4 = await prisma.macro_time_series.findMany({
-                where: { asset_class: 'valuations', series_name: 'SP500-EPS-Quarterly', column_name: 'Value' },
-                orderBy: { date: 'desc' },
-                take: 4,
-                select: { value: true },
-            });
-            const ttm = last4.length === 4 ? last4.reduce((s: number, r: { value: number | null }) => s + (r.value ?? 0), 0) : null;
+            await setEstimate(quarterDate, 'valuations', 'SP500-EPS-Quarterly', estimate);
 
-            // Fill TTM across the 3 months of the quarter
-            if (ttm !== null) {
-                for (const d of quarterDates(date)) {
-                    await upsertTimeSeries(d, 'valuations', 'SP500-EPS', 'Value', ttm);
+            // This quarter feeds its own TTM and that of the next 3, so recompute
+            // every one of those that exists (matters when replacing an estimate
+            // after later quarters have already been entered).
+            const affected = await prisma.macro_time_series.findMany({
+                where: { asset_class: 'valuations', series_name: 'SP500-EPS-Quarterly', column_name: 'Value', date: { gte: quarterDate } },
+                orderBy: { date: 'asc' },
+                take: 4,
+                select: { date: true },
+            });
+
+            let ttm: number | null = null;
+            for (const q of affected) {
+                const last4 = await prisma.macro_time_series.findMany({
+                    where: { asset_class: 'valuations', series_name: 'SP500-EPS-Quarterly', column_name: 'Value', date: { lte: q.date } },
+                    orderBy: { date: 'desc' },
+                    take: 4,
+                    select: { value: true },
+                });
+                if (last4.length < 4) continue;
+                const qTtm = last4.reduce((s: number, r: { value: number | null }) => s + (r.value ?? 0), 0);
+                if (q.date === quarterDate) ttm = qTtm;
+                // Fill TTM across the 3 months of the quarter
+                for (const d of quarterDates(q.date.substring(0, 7))) {
+                    await upsertTimeSeries(d, 'valuations', 'SP500-EPS', 'Value', qTtm);
                 }
             }
 
@@ -187,6 +225,7 @@ export async function POST(request: NextRequest) {
 
         for (const d of dates) {
             await upsertTimeSeries(d, config.asset_class, config.series_name, config.column_name, value);
+            await setEstimate(d, config.asset_class, config.series_name, estimate);
             if (!config.timeSeriesOnly) {
                 await upsertPercentile(d, config.asset_class, config.series_name, config.column_name, value);
             }
@@ -248,6 +287,77 @@ export async function POST(request: NextRequest) {
     }
 }
 
+/** Delete every row for these series on these dates, from all three databases. */
+async function deleteRows(asset_class: string, series: string[], dates: string[]) {
+    const where = { asset_class, series_name: { in: series }, date: { in: dates } };
+    await prisma.$transaction([
+        prisma.macro_time_series.deleteMany({ where }),
+        prisma.macro_percentile_analysis.deleteMany({ where }),
+    ]);
+
+    const client = getStockDataClient();
+    if (client) {
+        try {
+            await client.macro_time_series.deleteMany({ where });
+            await client.macro_percentile_analysis.deleteMany({ where });
+        } catch (err) {
+            console.error('[stockdata] delete error:', err);
+        }
+    }
+
+    const db = getSqliteDb();
+    if (db) {
+        try {
+            const marks = (xs: string[]) => xs.map(() => '?').join(', ');
+            db.prepare(
+                `DELETE FROM time_series WHERE asset_class = ? AND series_name IN (${marks(series)}) AND date IN (${marks(dates)})`
+            ).run(asset_class, ...series, ...dates);
+        } catch (err) {
+            console.error('[sqlite] delete error:', err);
+        }
+    }
+}
+
+/**
+ * Delete the most recent entry for a series, plus what was computed from it on save.
+ * The caller names the date it expects to delete; anything but the latest is refused,
+ * so a stale page or a double click can't eat into history.
+ */
+export async function DELETE(request: NextRequest) {
+    const series = request.nextUrl.searchParams.get('series') || '';
+    const date = request.nextUrl.searchParams.get('date') || '';
+
+    try {
+        const config = SERIES_CONFIG[series];
+        if (!config || !date) {
+            return NextResponse.json({ error: 'Missing or unknown series / date' }, { status: 400 });
+        }
+
+        const inputSeries = series === 'SP500-EPS' ? 'SP500-EPS-Quarterly' : config.series_name;
+        const latest = await prisma.macro_time_series.findFirst({
+            where: { asset_class: config.asset_class, series_name: inputSeries, column_name: 'Value' },
+            orderBy: { date: 'desc' },
+            select: { date: true },
+        });
+        if (latest?.date !== date) {
+            return NextResponse.json({ error: `${date} is not the latest entry (latest is ${latest?.date ?? 'none'}). Nothing deleted.` }, { status: 409 });
+        }
+
+        if (series === 'SP500-EPS') {
+            await deleteRows('valuations', ['SP500-EPS', 'SP500-EPS-2yr', 'SP500-EPS-5yr'], quarterDates(date.substring(0, 7)));
+            await deleteRows('valuations', ['SP500-EPS-Quarterly'], [date]);
+        } else {
+            const derived = series === 'M2' ? ['M2-YoY', 'Real-M2-YoY'] : ['CPINominal-YoY', 'CPI', 'Real-M2-YoY'];
+            await deleteRows('economic', [config.series_name, ...derived], [date]);
+        }
+
+        return NextResponse.json({ success: true, series, date });
+    } catch (error) {
+        console.error('Error deleting data:', error);
+        return NextResponse.json({ error: 'Failed to delete data' }, { status: 500 });
+    }
+}
+
 export async function GET(request: NextRequest) {
     const series = request.nextUrl.searchParams.get('series') || 'CPI';
 
@@ -294,6 +404,7 @@ export async function GET(request: NextRequest) {
 
         const QUARTER_MONTHS = new Set([3, 6, 9, 12]);
         let data: { date: string; value: number | null; isFilled: boolean }[];
+        const estimates = await estimateDates(config.asset_class, config.series_name);
 
         if (config.quarterFill) {
             let start = 0;
@@ -311,19 +422,20 @@ export async function GET(request: NextRequest) {
             if (chunk.length > 0) chunks.push(chunk);
             data = chunks.filter(c => c.length === 3).reverse().slice(0, 8).flat();
         } else {
-            data = rows.reverse().map(row => ({ ...row, isFilled: false, yoy: yoyMap[row.date] ?? null }));
+            data = rows.reverse().map(row => ({ ...row, isFilled: false, yoy: yoyMap[row.date] ?? null, estimate: estimates.has(row.date) }));
         }
 
         // For SP500-EPS, also load quarterly actuals from DB
-        let quarterly: { date: string; eps: number }[] = [];
+        let quarterly: { date: string; eps: number; estimate: boolean }[] = [];
         if (series === 'SP500-EPS') {
+            const quarterlyEstimates = await estimateDates('valuations', 'SP500-EPS-Quarterly');
             const qRows = await prisma.macro_time_series.findMany({
                 where: { asset_class: 'valuations', series_name: 'SP500-EPS-Quarterly', column_name: 'Value' },
                 orderBy: { date: 'desc' },
                 take: 32,
                 select: { date: true, value: true },
             });
-            quarterly = qRows.filter((r: { date: string; value: number | null }) => r.value !== null).map((r: { date: string; value: number | null }) => ({ date: r.date, eps: r.value! }));
+            quarterly = qRows.filter((r: { date: string; value: number | null }) => r.value !== null).map((r: { date: string; value: number | null }) => ({ date: r.date, eps: r.value!, estimate: quarterlyEstimates.has(r.date) }));
         }
 
         return NextResponse.json({ series, data, quarterly });

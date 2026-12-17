@@ -20,16 +20,38 @@ interface RecentRow {
     value: number;
     yoy?: number | null;
     isFilled?: boolean;
+    estimate?: boolean;
+}
+
+/** Shift a 'YYYY-MM' string by a number of months. */
+function shiftMonth(ym: string, months: number): string {
+    const [y, m] = ym.split('-').map(Number);
+    const total = y * 12 + (m - 1) + months;
+    return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`;
+}
+
+function monthLabel(ym: string): string {
+    const [y, m] = ym.split('-').map(Number);
+    return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+}
+
+function EstimateTag() {
+    return (
+        <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] font-medium uppercase tracking-wide bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+            est
+        </span>
+    );
 }
 
 export default function DataInputPage() {
     const [series, setSeries] = useState('CPI-U');
     const [date, setDate] = useState('');
     const [value, setValue] = useState('');
+    const [estimate, setEstimate] = useState(false);
     const [status, setStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
     const [submitting, setSubmitting] = useState(false);
     const [recent, setRecent] = useState<RecentRow[]>([]);
-    const [quarterly, setQuarterly] = useState<{ date: string; eps: number }[]>([]);
+    const [quarterly, setQuarterly] = useState<{ date: string; eps: number; estimate: boolean }[]>([]);
     const [loadingRecent, setLoadingRecent] = useState(false);
     const [page, setPage] = useState(0);
     const reqIdRef = useRef(0);
@@ -71,7 +93,7 @@ export default function DataInputPage() {
             const res = await fetch('/api/data-input', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ series, date, value: parseFloat(value) }),
+                body: JSON.stringify({ series, date, value: parseFloat(value), estimate }),
             });
             const json = await res.json();
 
@@ -80,6 +102,7 @@ export default function DataInputPage() {
             } else {
                 setStatus({ type: 'success', message: `Saved ${series === 'M2' ? 'M2 nominal' : series} = ${json.value} for ${json.dates ? json.dates.join(', ') : json.date}${json.extra || ''}` });
                 setValue('');
+                setEstimate(false);
                 loadRecent(series);
             }
         } catch {
@@ -88,6 +111,54 @@ export default function DataInputPage() {
             setSubmitting(false);
         }
     };
+
+    // Load an estimated row into the form, ready to be replaced by the released figure.
+    const editEstimate = (rowDate: string) => {
+        setDate(rowDate.substring(0, 7));
+        setValue('');
+        setEstimate(false);
+        setStatus(null);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    const deleteLatest = async (rowDate: string) => {
+        if (!window.confirm(`Delete ${selectedOption.label} for ${rowDate}, and the values calculated from it? This can't be undone.`)) return;
+        setStatus(null);
+        try {
+            const res = await fetch(`/api/data-input?series=${series}&date=${rowDate}`, { method: 'DELETE' });
+            const json = await res.json();
+            if (!res.ok) {
+                setStatus({ type: 'error', message: json.error || 'Failed to delete' });
+            } else {
+                setStatus({ type: 'success', message: `Deleted ${rowDate}` });
+                setDate('');
+                setValue('');
+                setEstimate(false);
+            }
+            loadRecent(series);
+        } catch {
+            setStatus({ type: 'error', message: 'Network error' });
+        }
+    };
+
+    // M2 estimate that keeps last month's YoY%: value = same month last year × (1 + YoY).
+    // Targets the selected month, or the month after the latest row if none is selected.
+    const sameYoYEstimate = (() => {
+        if (series !== 'M2' || loadingRecent || recent.length === 0) return null;
+        const month = date || shiftMonth(recent[0].date.substring(0, 7), 1);
+        const find = (ym: string) => recent.find(r => r.date.startsWith(ym));
+        const target = find(month);
+        if (target && !target.estimate) return null; // never offer to overwrite a released figure
+        const prev = find(shiftMonth(month, -1));
+        const base = find(shiftMonth(month, -12));
+        if (prev?.yoy == null || !base) return null;
+        return {
+            month,
+            prevMonth: shiftMonth(month, -1),
+            yoy: prev.yoy,
+            value: (base.value * (1 + prev.yoy / 100)).toFixed(2),
+        };
+    })();
 
     const selectedOption = SERIES_OPTIONS.find(o => o.value === series)!;
     const isPercent = false;
@@ -112,7 +183,7 @@ export default function DataInputPage() {
                                 <button
                                     key={opt.value}
                                     type="button"
-                                    onClick={() => { setSeries(opt.value); setStatus(null); }}
+                                    onClick={() => { setSeries(opt.value); setStatus(null); setEstimate(false); }}
                                     className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${series === opt.value ? 'bg-primary text-primary-foreground' : 'bg-muted/60 text-muted-foreground hover:bg-muted'}`}
                                 >
                                     {opt.label}
@@ -204,6 +275,31 @@ export default function DataInputPage() {
                         </div>
                     </div>
 
+                    {sameYoYEstimate && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setDate(sameYoYEstimate.month);
+                                setValue(sameYoYEstimate.value);
+                                setEstimate(true);
+                                setStatus(null);
+                            }}
+                            className="w-full px-3 py-2 rounded-lg text-left text-xs border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition-colors"
+                        >
+                            Estimate {monthLabel(sameYoYEstimate.month)} at {monthLabel(sameYoYEstimate.prevMonth)}&apos;s YoY ({sameYoYEstimate.yoy.toFixed(2)}%) → ${Number(sameYoYEstimate.value).toLocaleString('en-US', { minimumFractionDigits: 2 })}B
+                        </button>
+                    )}
+
+                    <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
+                        <input
+                            type="checkbox"
+                            checked={estimate}
+                            onChange={e => setEstimate(e.target.checked)}
+                            className="accent-amber-500"
+                        />
+                        Estimate <span className="text-xs text-muted-foreground/60">(not released yet — save again unchecked when it is)</span>
+                    </label>
+
                     <button
                         type="submit"
                         disabled={submitting}
@@ -259,7 +355,11 @@ export default function DataInputPage() {
                                         const ttm = ttmSlice.length === 4 ? ttmSlice.reduce((s, r) => s + r.eps, 0) : null;
                                         return (
                                             <tr key={i} className="border-b border-border/40 last:border-0">
-                                                <td className="py-1.5 text-muted-foreground">{row.date}</td>
+                                                <td className="py-1.5 text-muted-foreground">
+                                                    {row.date}
+                                                    {row.estimate && <><EstimateTag /><button type="button" onClick={() => editEstimate(row.date)} className="ml-2 text-xs underline hover:text-foreground">update</button></>}
+                                                    {i === 0 && !loadingRecent && <button type="button" onClick={() => deleteLatest(row.date)} className="ml-2 text-xs underline hover:text-red-500">delete</button>}
+                                                </td>
                                                 <td className="py-1.5 text-right font-medium">{row.eps.toFixed(2)}</td>
                                                 <td className="py-1.5 text-right text-muted-foreground">{ttm != null ? ttm.toFixed(2) : <span className="text-muted-foreground/40">—</span>}</td>
                                                 <td className={`py-1.5 text-right font-medium ${yoy == null ? '' : yoy >= 0 ? 'text-green-500' : 'text-red-500'}`}>
@@ -339,7 +439,11 @@ export default function DataInputPage() {
                                     const globalIdx = page * PAGE_SIZE + localIdx;
                                     return (
                                         <tr key={row.date} className="border-b border-border/40 last:border-0">
-                                            <td className="py-1.5 text-muted-foreground">{row.date}</td>
+                                            <td className="py-1.5 text-muted-foreground">
+                                                {row.date}
+                                                {row.estimate && <><EstimateTag /><button type="button" onClick={() => editEstimate(row.date)} className="ml-2 text-xs underline hover:text-foreground">update</button></>}
+                                                {globalIdx === 0 && !loadingRecent && <button type="button" onClick={() => deleteLatest(row.date)} className="ml-2 text-xs underline hover:text-red-500">delete</button>}
+                                            </td>
                                             {series === 'M2' ? (
                                                 <>
                                                     <td className="py-1.5 text-right font-medium">{row.value.toFixed(1)}</td>

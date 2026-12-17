@@ -40,6 +40,7 @@ const sidebarData: SidebarCategory[] = [
                 children: [
                     { title: 'Highlights', href: '/markets/highlights' },
                     { title: 'Asset Returns', href: '/markets/asset-returns' },
+                    { title: 'Returns by Decade', href: '/markets/decade-returns' },
                     { title: 'US Annual Returns', href: '/markets/us-annual-returns' },
                     { title: 'Annual Filter', href: '/markets/annual-filter' },
                     { title: 'Crude Oil', href: '/markets/crude-oil' },

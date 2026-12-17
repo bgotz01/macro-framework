@@ -63,7 +63,8 @@ class DatabaseService {
             where: {
                 asset_class: assetClass,
                 series_name: seriesName,
-                ...(columns && columns.length > 0 ? { column_name: { in: columns } } : {}),
+                // 'Estimate' is a flag written by /data-input, not a chartable column
+                column_name: columns && columns.length > 0 ? { in: columns } : { not: 'Estimate' },
             },
             select: { date: true, column_name: true, value: true },
             orderBy: { date: 'asc' },
